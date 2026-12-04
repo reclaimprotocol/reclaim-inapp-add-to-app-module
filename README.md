@@ -73,7 +73,31 @@ To learn more, visit https://flutter.dev/to/integrate-android-archive
 
 ## iOS
 
-To build the iOS framework, run `make ios`. Generated frameworks have a size of around 937 MB (Last checked on 2025-01-04).
+To build the iOS frameworks, run `make ios`. The build uses Swift Package
+Manager only, following Flutter's
+[add-to-app guidance](https://docs.flutter.dev/add-to-app/ios/project-setup).
+CocoaPods isn't needed or used.
+
+Requirements:
+
+- macOS with Xcode.
+- Swift Package Manager enabled in Flutter (the default). If you turned it off,
+  run `flutter config --enable-swift-package-manager`.
+- Every plugin must support Swift Package Manager. The build fails and names
+  any plugin that would need CocoaPods.
+
+`make ios` runs `scripts/build_ios.sh`, which:
+
+1. Runs `flutter build swift-package` for Debug and Release.
+2. Archives the generated `FlutterPluginRegistrant` package, which builds every
+   plugin from source, into a dynamic `FlutterPluginRegistrant.xcframework`.
+   Plugin modules stay internal; its public API only uses `Flutter`.
+3. Signs `Flutter`, `App`, the Dart native-asset frameworks, and
+   `FlutterPluginRegistrant`, and writes them to
+   `dist/ios/<version>/ReclaimXCFrameworks.tar.gz`.
+
+The [iOS SDK](https://github.com/reclaimprotocol/reclaim-inapp-ios-sdk) exposes
+these xcframeworks as Swift package binary targets.
 
 ## Troubleshooting
 

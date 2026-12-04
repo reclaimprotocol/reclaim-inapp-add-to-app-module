@@ -44,25 +44,19 @@ rm temp;
 
 echo $VERSION > Sources/ReclaimInAppSdk/Resources/InAppSdk.version;
 
+# The iOS SDK is distributed only with Swift Package Manager. CocoaPods trunk
+# is read-only, so no podspec is published.
 sed -i '' "s/RECLAIM_SDK_VERSION=\".*\"/RECLAIM_SDK_VERSION=\"$VERSION\"/" ./Scripts/download_frameworks.sh;
-sed -i '' "s/s.version           = '.*'/s.version           = '$VERSION'/" ./Devel/podspec.prod;
-sed -i '' "s/s.version           = '.*'/s.version           = '$VERSION'/" ./ReclaimInAppSdk.podspec;
-sed -i '' "s/pod 'ReclaimInAppSdk', :git => 'https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git', :tag => '.*'/pod 'ReclaimInAppSdk', :git => 'https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git', :tag => '$VERSION'/" ./README.md;
 sed -i '' "s/.package(url: \"https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git\", from: \".*\")/.package(url: \"https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git\", from: \"$VERSION\")/" ./README.md;
 sed -i '' "s/Currently the latest version is \`.*\`/Currently the latest version is \`$VERSION\`/" ./README.md;
-sed -i '' "s/pod 'ReclaimInAppSdk', :git => 'https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git', :tag => '.*'/pod 'ReclaimInAppSdk', :git => 'https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git', :tag => '$VERSION'/" ./Examples/SwiftUIWithPodExample/Podfile;
-sed -i '' "s/pod 'ReclaimInAppSdk', '~> .*'/pod 'ReclaimInAppSdk', '~> $VERSION'/" ./Examples/SwiftUIWithPodExample/Podfile;
 
 echo "RECLAIM_APP_ID = ${RECLAIM_CONSUMER_APP_ID}
 RECLAIM_APP_SECRET = ${RECLAIM_CONSUMER_APP_SECRET}
 RECLAIM_PROVIDER_ID = example
-" > Examples/SwiftUIWithPodExample/BaseConfig.xcconfig;
-
-cp Examples/SwiftUIWithPodExample/BaseConfig.xcconfig Examples/SwiftUIExample/BaseConfig.xcconfig;
+" > Examples/SwiftUIExample/BaseConfig.xcconfig;
 
 ./Scripts/prepare.sh
 cat Devel/Package.swift.prod > Package.swift
-cat Devel/podspec.prod > ReclaimInAppSdk.podspec
 
 IOS_DISTRIBUTION_FILES=$IOS_CLONE_DIR/Build/$VERSION
 
@@ -81,11 +75,11 @@ set -x
 
 # Ensuring correct package manifest
 cat Devel/Package.swift.prod > Package.swift
-cat Devel/podspec.prod > ReclaimInAppSdk.podspec
 
 # COMMIT, TAG, PUSH
-echo "Test, then 'git tag -a $VERSION -m $VERSION; git push; git push --tags', and then finally run the following to deploy to Cocoapods (will be available for use in ~1 hour):"
-echo "pod trunk push ReclaimInAppSdk.podspec --allow-warnings"
+# Swift Package Manager resolves versions from git tags, so pushing the tag
+# publishes the release.
+echo "Test, then publish with: git tag -a $VERSION -m $VERSION; git push; git push --tags"
 
 set +x
 while true; do
@@ -98,6 +92,6 @@ while true; do
 done
 set -x
 
-echo "Now run: pod trunk push ReclaimInAppSdk.podspec --allow-warnings"
+echo "Now run: git tag -a $VERSION -m $VERSION; git push; git push --tags"
 
 cd $WORK_DIR;

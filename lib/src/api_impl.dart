@@ -398,11 +398,25 @@ class _ReclaimModuleExternalApiImpl implements ReclaimModuleExternalApi {
     }
   }
 
-  late BuildContext? _verificationContext;
+  /// How long a verification waits for [setVerificationContext].
+  ///
+  /// The host can call `startVerification` as soon as the engine starts, before
+  /// it shows the Flutter UI (for example, while Android's `ReclaimActivity`
+  /// is still attaching its view). The context is only set once that UI builds
+  /// its first frame, so verifications wait for it instead of failing.
+  static const _verificationContextTimeout = Duration(seconds: 30);
+
+  BuildContext? _verificationContext;
+  Completer<BuildContext>? _verificationContextCompleter;
 
   @override
   void setVerificationContext(BuildContext context) {
     _verificationContext = context;
+    final completer = _verificationContextCompleter;
+    if (completer != null && !completer.isCompleted && context.mounted) {
+      _verificationContextCompleter = null;
+      completer.complete(context);
+    }
   }
 
   @override
@@ -559,7 +573,7 @@ class _ReclaimModuleExternalApiImpl implements ReclaimModuleExternalApi {
     final run = await BuilderVerificationRuns.begin(
       sessionId,
       cancelPending: () async {
-        final context = _requireVerificationContext();
+        final context = await _waitForVerificationContext();
         if (context.mounted) await ReclaimVerification.of(context).cancelPendingVerifications();
       },
     );
@@ -578,7 +592,7 @@ class _ReclaimModuleExternalApiImpl implements ReclaimModuleExternalApi {
         throw const ReclaimVerificationCancelledException('Verification replaced by a newer session');
       }
       final claimantClientId = await DiagnosticLogging.getDeviceLoggingId();
-      final context = _requireVerificationContext();
+      final context = await _waitForVerificationContext();
       if (!context.mounted) {
         throw const ReclaimVerificationCancelledException('Verification context was disposed');
       }
@@ -837,19 +851,25 @@ class _ReclaimModuleExternalApiImpl implements ReclaimModuleExternalApi {
     }
   }
 
-  BuildContext _requireVerificationContext() {
+  /// Returns the mounted verification [BuildContext], waiting up to
+  /// [_verificationContextTimeout] for [setVerificationContext].
+  ///
+  /// Throws [ReclaimVerificationCancelledException] if no mounted context is
+  /// set in time.
+  Future<BuildContext> _waitForVerificationContext() async {
     final ctx = _verificationContext;
-    if (ctx == null) {
+    if (ctx != null && ctx.mounted) return ctx;
+    final completer = _verificationContextCompleter ??= Completer<BuildContext>();
+    try {
+      return await completer.future.timeout(_verificationContextTimeout);
+    } on TimeoutException {
+      if (identical(_verificationContextCompleter, completer)) {
+        _verificationContextCompleter = null;
+      }
       throw ReclaimVerificationCancelledException(
-        'BuildContext for verification is not set. Please call setVerificationContext before starting verification from a widget which is mounted in widget tree.',
+        'BuildContext for verification was not set within ${_verificationContextTimeout.inSeconds} seconds. Call setVerificationContext from a widget that is mounted in the widget tree.',
       );
     }
-    if (!ctx.mounted) {
-      throw ReclaimVerificationCancelledException(
-        'BuildContext for verification is not mounted. Please call setVerificationContext before starting verification from a widget which is mounted in widget tree.',
-      );
-    }
-    return ctx;
   }
 
   Future<ReclaimApiVerificationResponse> _startVerification(
@@ -857,7 +877,10 @@ class _ReclaimModuleExternalApiImpl implements ReclaimModuleExternalApi {
     String requestSessionId,
   ) async {
     try {
-      final context = _requireVerificationContext();
+      final context = await _waitForVerificationContext();
+      if (!context.mounted) {
+        throw const ReclaimVerificationCancelledException('Verification context was disposed');
+      }
       final reclaimVerification = ReclaimVerification.of(context);
 
       _logger.event(

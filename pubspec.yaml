@@ -16,11 +16,11 @@ publish_to: none
 # This version is used _only_ for the Runner app, which is used if you just do
 # a `flutter run` or a `flutter make-host-app-editable`. It has no impact
 # on any other native host app that you embed your Flutter project into.
-version: 0.45.0
+version: 0.46.1
 
 environment:
-  sdk: '>=3.13.0 <4.0.0'
-  flutter: '>=3.47.0'
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.0'
 
 dependencies:
   flutter:
@@ -32,7 +32,7 @@ dependencies:
   reclaim_inapp_sdk:
     git:
       url: git@github.com:reclaimprotocol/reclaim-inapp-sdk.git
-      ref: builder-support
+      ref: main
   # Reclaim TEE operator for native protocol execution
   reclaim_tee_operator_flutter:
     git:
@@ -50,7 +50,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  pigeon: ^29.1.0
+  pigeon: ^30.0.4
   json_serializable: ^6.9.2
   build_runner: ^2.4.14
   path: ^1.9.0
