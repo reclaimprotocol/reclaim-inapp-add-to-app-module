@@ -16,7 +16,7 @@ rm -rf inapp-sdks;
 ./scripts/inapp/android.sh;
 
 # Upload everything under dist/ios/ to S3 bucket
-# publish on cocoapods
+# publish the Swift package (git tag)
 ./scripts/inapp/ios.sh;
 
 # publish on npm

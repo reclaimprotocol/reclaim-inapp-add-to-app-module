@@ -36,6 +36,8 @@ cat temp >> CHANGELOG.md;
 # remove copy
 rm temp;
 
+# The iOS SDK is a Swift package (CocoaPods trunk is read-only).
+sed -i '' "s/reclaim-inapp-ios-sdk.git\", from: \".*\"/reclaim-inapp-ios-sdk.git\", from: \"$VERSION\"/" ./Package.swift;
 # sed -i '' "s/ReclaimInAppSdk\", \"~> .*\"/ReclaimInAppSdk\", \"~> $VERSION\"/" ./InappRnSdk.podspec;
 # sed -i '' "s/implementation \"org.reclaimprotocol:inapp_sdk:.*\"/implementation \"org.reclaimprotocol:inapp_sdk:$VERSION\"/" ./android/build.gradle;
 # sed -i '' "s/ReclaimInAppSdk', '~> .*'/ReclaimInAppSdk', '~> $VERSION'/" ./documentation/install-no-framework.md;

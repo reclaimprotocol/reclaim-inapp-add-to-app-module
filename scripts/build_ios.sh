@@ -1,21 +1,108 @@
 #!/usr/bin/env bash
 
+# Builds the Reclaim iOS xcframeworks with Swift Package Manager, following
+# Flutter's add-to-app guidance (`flutter build swift-package`). CocoaPods is
+# not used: its trunk is read-only, and every plugin supports Swift Package
+# Manager.
+#
+# Output: dist/ios/$VERSION/ReclaimXCFrameworks.tar.gz with one signed
+# xcframework each for Flutter, App, Dart native assets, and
+# FlutterPluginRegistrant (which links every plugin).
+
 set -ex;
 
 export VERSION=$(grep '^version:' pubspec.yaml | sed -e 's/version: //')
 
 DIST_IOS=./dist/ios/$VERSION
+PROJECT_DIR="$(pwd)"
+SWIFT_PACKAGE_OUTPUT="$PROJECT_DIR/build/ios/SwiftPackages"
+XCFRAMEWORKS_DIR="$PROJECT_DIR/build/ios/ReclaimXCFrameworks"
 
-# (cd .ios && pod deintegrate && rm -rf Podfile.lock && rm -rf ./Pods/);
-# sed -i '' "s/platform :ios, '.*'/platform :ios, '14.0'/" ./.ios/Podfile;
+if [ "$(flutter config --list | grep 'enable-swift-package-manager:' | awk '{print $2}')" = "false" ]; then
+    echo "Error: Swift Package Manager is disabled. Run: flutter config --enable-swift-package-manager" >&2
+    exit 1
+fi
 
-# (cd .ios && pod install)
-mkdir -p build/ios
-mkdir -p debug/ios/
-# flutter build swift-package --platform ios;
-flutter build ios-framework --output=build/ios --release --no-profile --debug; # --split-debug-info=debug/ios/v$VERSION
+flutter pub get
+dart run scripts/prepare_ios.dart pre-build
 
-# Function to clean and sign frameworks (same as in sign_ios_frameworks.sh)
+rm -rf "$SWIFT_PACKAGE_OUTPUT"
+# Debug is only needed for the App.xcframework simulator slice.
+# --no-pub keeps `.ios/` from being regenerated with a Podfile.
+flutter build swift-package --platform ios --build-mode debug --build-mode release \
+    --no-codesign --no-pub --output="$SWIFT_PACKAGE_OUTPUT"
+
+dart run scripts/prepare_ios.dart post-build
+
+# Archives the generated FlutterPluginRegistrant Swift package, which builds
+# every plugin from source, into a dynamic FlutterPluginRegistrant.xcframework.
+build_plugin_registrant_xcframework() {
+    local package_dir="$SWIFT_PACKAGE_OUTPUT/FlutterNativeIntegration/Release"
+    local work_dir="$PROJECT_DIR/build/ios/FlutterPluginRegistrant"
+    local xcframework_args=()
+
+    rm -rf "$work_dir"
+
+    local sdk destination archive_path derived_data products framework
+    for sdk in iphoneos iphonesimulator; do
+        if [ "$sdk" = "iphoneos" ]; then
+            destination="generic/platform=iOS"
+        else
+            destination="generic/platform=iOS Simulator"
+        fi
+        archive_path="$work_dir/$sdk.xcarchive"
+        derived_data="$work_dir/DerivedData-$sdk"
+
+        # BUILD_LIBRARY_FOR_DISTRIBUTION emits a stable Swift interface for
+        # FlutterPluginRegistrant. Plugins and their dependencies (such as
+        # swift-collections) are linked in statically and their interfaces
+        # aren't shipped, so skip verifying them: swift-collections' interface
+        # fails verification.
+        (cd "$package_dir" && xcodebuild archive \
+            -scheme FlutterPluginRegistrant \
+            -destination "$destination" \
+            -archivePath "$archive_path" \
+            -derivedDataPath "$derived_data" \
+            SKIP_INSTALL=NO \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            OTHER_SWIFT_FLAGS='$(inherited) -no-verify-emitted-module-interface')
+
+        products="$derived_data/Build/Intermediates.noindex/ArchiveIntermediates/FlutterPluginRegistrant/BuildProductsPath/Release-$sdk"
+        framework="$archive_path/Products/usr/local/lib/FlutterPluginRegistrant.framework"
+        if [ ! -d "$framework" ]; then
+            echo "Error: $framework not found" >&2
+            return 1
+        fi
+
+        # Xcode doesn't copy the Swift module into frameworks built from
+        # Swift packages.
+        mkdir -p "$framework/Modules"
+        cp -R "$products/FlutterPluginRegistrant.swiftmodule" "$framework/Modules/"
+        rm -f "$framework/Modules/FlutterPluginRegistrant.swiftmodule/"*.package.swiftinterface
+
+        # Plugin resource bundles (privacy manifests, storyboards). Swift
+        # packages look them up next to the code that loads them, which is
+        # the framework's root.
+        local bundle
+        for bundle in "$products"/*.bundle; do
+            [ -d "$bundle" ] || continue
+            cp -R "$bundle" "$framework/"
+            rm -rf "$framework/$(basename "$bundle")/_CodeSignature"
+        done
+
+        xcframework_args+=(-framework "$framework")
+        if [ -d "$archive_path/dSYMs/FlutterPluginRegistrant.framework.dSYM" ]; then
+            xcframework_args+=(-debug-symbols "$archive_path/dSYMs/FlutterPluginRegistrant.framework.dSYM")
+        fi
+    done
+
+    rm -rf "$XCFRAMEWORKS_DIR/FlutterPluginRegistrant.xcframework"
+    xcodebuild -create-xcframework "${xcframework_args[@]}" \
+        -output "$XCFRAMEWORKS_DIR/FlutterPluginRegistrant.xcframework"
+}
+
+build_plugin_registrant_xcframework
+
 sign_frameworks_in_directory() {
     local frameworks_dir="$1"
 
@@ -26,7 +113,6 @@ sign_frameworks_in_directory() {
 
     echo "📂 Processing frameworks in: $frameworks_dir"
 
-    # Step 3: Sign all frameworks properly
     echo "✍️  Signing frameworks..."
 
     FRAMEWORK_PATTERN="$frameworks_dir/*.xcframework"
@@ -71,107 +157,7 @@ sign_frameworks_in_directory() {
     return 0
 }
 
-# Example usage:
-# create_xcframework objective_c
-create_xcframework() {
-    local somepackage="$1"
-
-    if [ -z "$somepackage" ]; then
-        echo "Usage: create_xcframework <package_name>"
-        return 1
-    fi
-
-    mkdir -p iphoneos
-    mkdir -p iphonesimulator
-
-    rm -rf "$somepackage.framework/_CodeSignature"
-    cp -R "$somepackage.framework/" "iphoneos/$somepackage.framework"
-    cp -R "$somepackage.framework/" "iphonesimulator/$somepackage.framework"
-
-    echo "Original framework architectures:"
-    xcrun lipo -info "$somepackage.framework/$somepackage"
-
-    # Create iphoneos version (remove x86_64, keep arm64)
-    xcrun lipo -remove x86_64 "./iphoneos/$somepackage.framework/$somepackage" -o "./iphoneos/$somepackage.framework/$somepackage"
-    vtool -set-build-version 2 14 26.1 -output "./iphoneos/$somepackage.framework/$somepackage" "./iphoneos/$somepackage.framework/$somepackage"
-    vtool -remove-build-version 7 -output "./iphoneos/$somepackage.framework/$somepackage" "./iphoneos/$somepackage.framework/$somepackage"
-
-    echo "iphoneos framework architectures:"
-    xcrun lipo -info "iphoneos/$somepackage.framework/$somepackage"
-
-    # Create XCFramework
-    xcodebuild -create-xcframework \
-        -framework "iphoneos/$somepackage.framework/" \
-        -framework "iphonesimulator/$somepackage.framework/" \
-        -output "$somepackage.xcframework"
-
-    rm -rf ./iphonesimulator;
-    rm -rf ./iphoneos;
-}
-
-dart run scripts/prepare_ios.dart
-
-ONLY_RELEASE_TARGETS=true
-
-FRAMEWORK_PATTERN=""
-if [ "$ONLY_RELEASE_TARGETS" != "true" ]; then
-    FRAMEWORK_PATTERN="build/ios/ReclaimXCFrameworks/**/*.framework"
-else
-    FRAMEWORK_PATTERN="build/ios/ReclaimXCFrameworks/*.framework"
-fi
-
-echo "Converting any binary frameworks to xcframework"
-
-project_dir="$(pwd)"
-
-for framework_path in $FRAMEWORK_PATTERN; do
-    echo "Trying to make XCframework for $framework_path"
-    if [ -d "$framework_path" ]; then
-        # echo "Temporarily disabled .xcframework development. Try uploading app to Testflight when this is needed again"
-        # exit 1;
-        framework_name=$(basename $framework_path .framework)
-
-        echo "📦 Creating xcframework for $framework_name"
-
-        cd "$(dirname $framework_path)"
-        create_xcframework $framework_name 
-        cd $project_dir;
-
-        rm -rf $framework_path
-    fi
-done
-
-# Work around a Flutter bug: `flutter build ios-framework --release` passes
-# every `*.dSYM` in its shared `native_assets/` directory as `-debug-symbols`
-# to each Dart native-asset framework (flutter_tools
-# lib/src/commands/build_ios_framework.dart, `produceXCFramework`). So
-# cupertino_http, objective_c, and reclaim each ship all three dSYMs, and apps
-# linking them fail with "Multiple commands produce
-# '…/cupertino_http.framework.dSYM'". Keep only each xcframework's own
-# `<name>.framework.dSYM`. This must run before signing. Remove it once Flutter
-# packs only the framework's own dSYM.
-remove_foreign_dsyms() {
-    local frameworks_dir="$1"
-    local xcframework_path name dsyms_dir dsym_path
-    for xcframework_path in "$frameworks_dir"/*.xcframework; do
-        [ -d "$xcframework_path" ] || continue
-        name="$(basename "$xcframework_path" .xcframework)"
-        for dsyms_dir in "$xcframework_path"/*/dSYMs; do
-            [ -d "$dsyms_dir" ] || continue
-            for dsym_path in "$dsyms_dir"/*.dSYM; do
-                [ -e "$dsym_path" ] || continue
-                if [ "$(basename "$dsym_path")" != "$name.framework.dSYM" ]; then
-                    echo "  🧹 Removing $(basename "$dsym_path") from $name.xcframework"
-                    rm -rf "$dsym_path"
-                fi
-            done
-        done
-    done
-}
-
-remove_foreign_dsyms "build/ios/ReclaimXCFrameworks"
-
-sign_frameworks_in_directory "build/ios/ReclaimXCFrameworks"
+sign_frameworks_in_directory "$XCFRAMEWORKS_DIR"
 
 (cd build/ios && tar -zcvf ReclaimXCFrameworks.tar.gz ReclaimXCFrameworks) # FAST
 rm -rf $DIST_IOS

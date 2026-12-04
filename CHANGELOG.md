@@ -1,3 +1,16 @@
+## 0.46.1
+
+* Build the iOS frameworks with Swift Package Manager (`flutter build swift-package`) instead
+  of CocoaPods, whose trunk is now read-only. Plugins now ship inside a single dynamic
+  `FlutterPluginRegistrant.xcframework` instead of one xcframework per plugin.
+* Stop publishing the iOS SDK to CocoaPods trunk. The iOS SDK is distributed with Swift Package
+  Manager only.
+* Fix the first verification after app start failing with `LateInitializationError` (field
+  `_verificationContext`) on Android
+  ([reclaim-inapp-reactnative-sdk#63](https://github.com/reclaimprotocol/reclaim-inapp-reactnative-sdk/issues/63)).
+  Hosts start the verification before the module's UI builds its first frame, so legacy and
+  Builder verifications now wait up to 30 seconds for the UI instead of failing at once.
+
 ## 0.45.0
 
 * Builder mode no longer requires configuration. When the host does not call
