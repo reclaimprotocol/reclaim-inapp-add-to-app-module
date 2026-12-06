@@ -1,15 +1,19 @@
 ## 0.46.1
 
+* Update protocol library with post quantum cryptography support.
+* Update build.reclaimprotocol.org support.
+* Fix the first verification after app start failing with `LateInitializationError`.
 * Build the iOS frameworks with Swift Package Manager (`flutter build swift-package`) instead
   of CocoaPods, whose trunk is now read-only. Plugins now ship inside a single dynamic
   `FlutterPluginRegistrant.xcframework` instead of one xcframework per plugin.
 * Stop publishing the iOS SDK to CocoaPods trunk. The iOS SDK is distributed with Swift Package
   Manager only.
-* Fix the first verification after app start failing with `LateInitializationError` (field
-  `_verificationContext`) on Android
-  ([reclaim-inapp-reactnative-sdk#63](https://github.com/reclaimprotocol/reclaim-inapp-reactnative-sdk/issues/63)).
-  Hosts start the verification before the module's UI builds its first frame, so legacy and
-  Builder verifications now wait up to 30 seconds for the UI instead of failing at once.
+* Fix iOS apps failing validation because `FlutterPluginRegistrant.xcframework`'s signature
+  couldn't be verified: copy the plugins' resource bundles instead of symlinks, and verify every
+  xcframework's signature after packaging.
+* Build the Android AARs for Kotlin 2.2. AGP 9's built-in Kotlin compiled them with Kotlin 2.4, so
+  apps on Kotlin 2.1 or 2.2, including React Native apps, failed with "Module was compiled with an
+  incompatible version of Kotlin".
 
 ## 0.45.0
 

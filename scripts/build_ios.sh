@@ -82,11 +82,13 @@ build_plugin_registrant_xcframework() {
 
         # Plugin resource bundles (privacy manifests, storyboards). Swift
         # packages look them up next to the code that loads them, which is
-        # the framework's root.
+        # the framework's root. The build products are symlinks into the
+        # archive's intermediates, so copy what they point to (-L): a symlink
+        # would break once the framework leaves this machine.
         local bundle
         for bundle in "$products"/*.bundle; do
             [ -d "$bundle" ] || continue
-            cp -R "$bundle" "$framework/"
+            cp -RL "$bundle" "$framework/"
             rm -rf "$framework/$(basename "$bundle")/_CodeSignature"
         done
 
@@ -160,6 +162,27 @@ sign_frameworks_in_directory() {
 sign_frameworks_in_directory "$XCFRAMEWORKS_DIR"
 
 (cd build/ios && tar -zcvf ReclaimXCFrameworks.tar.gz ReclaimXCFrameworks) # FAST
+
+# Verify the signatures as consumers get them: extracted from the archive on
+# another machine. A symlink or file left outside the archive breaks the
+# signature, and Xcode then refuses the binary target.
+verify_archive() {
+    local extracted
+    extracted="$(mktemp -d)"
+    tar -xzf build/ios/ReclaimXCFrameworks.tar.gz -C "$extracted"
+    local xcframework
+    local failed=0
+    for xcframework in "$extracted"/ReclaimXCFrameworks/*.xcframework; do
+        if ! codesign --verify --deep --strict "$xcframework"; then
+            echo "Error: the signature of $(basename "$xcframework") doesn't verify in the archive" >&2
+            failed=1
+        fi
+    done
+    rm -rf "$extracted"
+    return $failed
+}
+
+verify_archive
 rm -rf $DIST_IOS
 mkdir -p $DIST_IOS
 mv build/ios/ReclaimXCFrameworks.tar.gz $DIST_IOS

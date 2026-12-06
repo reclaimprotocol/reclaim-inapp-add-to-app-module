@@ -89,6 +89,40 @@ except Exception as e:
     sys.exit(1)
 EOF
 
+## Keep the published AARs readable by Kotlin $KOTLIN_VERSION.
+##
+## AGP 9's built-in Kotlin brings its own, newer Kotlin Gradle plugin (2.4 with Flutter 3.50), so
+## the plugin version pinned in settings.gradle above no longer picks the compiler. A Kotlin 2.4
+## compiler writes 2.4 metadata and makes each AAR depend on kotlin-stdlib 2.4, and hosts can only
+## read metadata one version newer than their own Kotlin: a Kotlin 2.2 host (React Native, older
+## Android apps) fails with "Module was compiled with an incompatible version of Kotlin". Keep the
+## newer compiler, but target the $KOTLIN_VERSION language, API, and standard library.
+KOTLIN_LANGUAGE_VERSION="$(echo "$KOTLIN_VERSION" | cut -d. -f1,2)"
+
+if grep -q "reclaim: kotlin floor" ./.android/build.gradle; then
+    echo "Skipping Kotlin floor: already applied."
+else
+    cat >> ./.android/build.gradle <<KOTLIN_EOF
+
+// reclaim: kotlin floor (scripts/build_android.sh)
+subprojects {
+    tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask).configureEach {
+        compilerOptions {
+            languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("$KOTLIN_LANGUAGE_VERSION")
+            apiVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.fromVersion("$KOTLIN_LANGUAGE_VERSION")
+        }
+    }
+    afterEvaluate { project ->
+        def kotlinExtension = project.extensions.findByName("kotlin")
+        if (kotlinExtension != null) {
+            kotlinExtension.coreLibrariesVersion = "$KOTLIN_VERSION"
+        }
+    }
+}
+KOTLIN_EOF
+    echo "Success: appended Kotlin floor to ./.android/build.gradle"
+fi
+
 ## Publish a dependency constraint that lifts Cronet to 143.7445.0.
 ##
 ## cronet_http pulls play-services-cronet:18.1.1, whose POM pulls org.chromium.net:cronet-api:141.7340.3.
