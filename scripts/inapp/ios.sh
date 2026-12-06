@@ -50,11 +50,6 @@ sed -i '' "s/RECLAIM_SDK_VERSION=\".*\"/RECLAIM_SDK_VERSION=\"$VERSION\"/" ./Scr
 sed -i '' "s/.package(url: \"https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git\", from: \".*\")/.package(url: \"https:\/\/github.com\/reclaimprotocol\/reclaim-inapp-ios-sdk.git\", from: \"$VERSION\")/" ./README.md;
 sed -i '' "s/Currently the latest version is \`.*\`/Currently the latest version is \`$VERSION\`/" ./README.md;
 
-echo "RECLAIM_APP_ID = ${RECLAIM_CONSUMER_APP_ID}
-RECLAIM_APP_SECRET = ${RECLAIM_CONSUMER_APP_SECRET}
-RECLAIM_PROVIDER_ID = example
-" > Examples/SwiftUIExample/BaseConfig.xcconfig;
-
 ./Scripts/prepare.sh
 cat Devel/Package.swift.prod > Package.swift
 
